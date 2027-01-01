@@ -1,0 +1,20 @@
+# Dependencies & build output
+/node_modules
+/.next
+/out
+/build
+/src/generated
+
+# Local environment & uploads
+.env
+.env*.local
+/storage
+/UploadPackage/
+
+# Local HTTPS certificates (never commit private keys)
+/certificates/
+
+# Logs & caches
+npm-debug.log*
+*.tsbuildinfo
+.vitest-cache

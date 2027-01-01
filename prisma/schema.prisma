@@ -1,0 +1,370 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  TRAINEE
+  COORDINATOR
+  BOARD_ADMIN
+}
+
+enum HexcoLevel {
+  NF
+  NC
+  ND
+  HND
+}
+
+enum StudyMode {
+  FULL_TIME
+  PART_TIME
+  BLOCK_RELEASE
+}
+
+enum RelocationScope {
+  SAME_CITY
+  PROVINCE
+  ANYWHERE
+}
+
+enum PlacementStatus {
+  UNPLACED
+  PENDING_VERIFICATION
+  PLACED
+  SELF_PLACED
+}
+
+enum CountdownState {
+  RUNNING
+  PAUSED
+  STOPPED
+}
+
+enum IntakeStatus {
+  DRAFT
+  OPEN
+  IN_PROGRESS
+  CLOSED
+}
+
+enum QuotaStatus {
+  OPEN
+  FULL
+  PAUSED
+}
+
+enum ApplicationChannel {
+  IN_SYSTEM
+  EXTERNAL_PORTAL
+  PHYSICAL_DROPOFF
+}
+
+enum ApplicationStatus {
+  OPEN
+  INTERVIEW
+  OFFERED
+  DECLINED
+  EXPIRED
+  WITHDRAWN
+  ACCEPTED
+}
+
+enum DeclineReason {
+  SKILL_GAP
+  ROLE_FILLED
+  LOCATION_MISMATCH
+  INTERVIEW_PERFORMANCE
+}
+
+enum PlacementRecordStatus {
+  PENDING_HOST_VERIFICATION
+  ACTIVE
+  TERMINATED_HOST
+  COMPLETED
+}
+
+enum MagicTokenScope {
+  QUOTA_RECONFIRM
+  WEEK1_CONFIRM
+  WEEKLY_BATCH
+}
+
+enum WorkStatus {
+  WORKED
+  APPROVED_LEAVE
+  SICK
+  HOST_DOWNTIME
+}
+
+enum WeeklyLogState {
+  DRAFT
+  SUBMITTED
+  CHANGES_REQUESTED
+  APPROVED
+  MISSED
+}
+
+enum AuditOutcome {
+  SUCCESS
+  DENIED
+}
+
+model Polytechnic {
+  id        String   @id @default(cuid())
+  name      String   @db.VarChar(160)
+  province  String   @db.VarChar(80)
+  city      String   @db.VarChar(80)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  users User[]
+
+  @@unique([name, city])
+  @@map("polytechnics")
+}
+
+model Intake {
+  id        String       @id @default(cuid())
+  label     String       @unique @db.VarChar(120)
+  startDate DateTime     @map("start_date")
+  status    IntakeStatus @default(OPEN)
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  trainees TraineeProfile[]
+  quotas   CohortQuota[]
+
+  @@map("intakes")
+}
+
+model Program {
+  id                 String     @id @default(cuid())
+  hexcoCode          String     @unique @map("hexco_code") @db.VarChar(40)
+  title              String     @db.VarChar(160)
+  level              HexcoLevel
+  ojetDurationMonths Int        @map("ojet_duration_months")
+  modulesJson        Json       @map("modules_json")
+  createdAt          DateTime   @default(now()) @map("created_at")
+
+  trainees TraineeProfile[]
+  quotas   CohortQuota[]
+
+  @@map("programs")
+}
+
+model User {
+  id              String    @id @default(cuid())
+  email           String    @unique @db.VarChar(160)
+  fullName        String    @map("full_name") @db.VarChar(140)
+  passwordHash    String    @map("password_hash") @db.VarChar(255)
+  role            UserRole  @default(TRAINEE)
+  polytechnicId   String?   @map("polytechnic_id")
+  tokenVersion    Int       @default(1) @map("token_version")
+  termsAcceptedAt DateTime? @map("terms_accepted_at")
+  termsVersion    String?   @map("terms_version") @db.VarChar(40)
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  polytechnic    Polytechnic?    @relation(fields: [polytechnicId], references: [id], onDelete: SetNull)
+  traineeProfile TraineeProfile?
+  auditSnapshots AuditSnapshot[] @relation("AuditActor")
+
+  @@index([role, polytechnicId])
+  @@map("users")
+}
+
+model TraineeProfile {
+  userId            String          @id @map("user_id")
+  regNumber         String          @unique @map("reg_number") @db.VarChar(60)
+  programId         String          @map("program_id")
+  intakeId          String          @map("intake_id")
+  studyMode         StudyMode       @default(FULL_TIME) @map("study_mode")
+  preferredCity     String          @map("preferred_city") @db.VarChar(80)
+  province          String          @db.VarChar(80)
+  relocationScope   RelocationScope @default(PROVINCE) @map("relocation_scope")
+  placementStatus   PlacementStatus @default(UNPLACED) @map("placement_status")
+  countdownState    CountdownState  @default(RUNNING) @map("countdown_state")
+  countdownPausedAt DateTime?       @map("countdown_paused_at")
+  examFeeCleared    Boolean         @default(false) @map("exam_fee_cleared")
+  cvUrl             String?         @map("cv_url") @db.VarChar(255)
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  program      Program       @relation(fields: [programId], references: [id], onDelete: Restrict)
+  intake       Intake        @relation(fields: [intakeId], references: [id], onDelete: Restrict)
+  applications Application[]
+  placement    Placement?
+
+  @@index([programId, province, placementStatus])
+  @@index([intakeId, placementStatus])
+  @@map("trainee_profiles")
+}
+
+model HostOrg {
+  id                      String   @id @default(cuid())
+  canonicalName           String   @map("canonical_name") @db.VarChar(160)
+  branchCity              String   @map("branch_city") @db.VarChar(80)
+  province                String   @db.VarChar(80)
+  verified                Boolean  @default(false)
+  cohortHostBadge         Boolean  @default(false) @map("cohort_host_badge")
+  avgResponseBusinessDays Float?   @map("avg_response_business_days")
+  createdAt               DateTime @default(now()) @map("created_at")
+
+  quotas       CohortQuota[]
+  applications Application[]
+  placements   Placement[]
+
+  @@unique([canonicalName, branchCity])
+  @@index([province, verified])
+  @@map("host_orgs")
+}
+
+model CohortQuota {
+  id              String      @id @default(cuid())
+  hostOrgId       String      @map("host_org_id")
+  programId       String      @map("program_id")
+  intakeId        String      @map("intake_id")
+  totalSeats      Int         @default(2) @map("total_seats")
+  confirmedSeats  Int         @default(0) @map("confirmed_seats")
+  supervisorName  String      @map("supervisor_name") @db.VarChar(140)
+  supervisorEmail String      @map("supervisor_email") @db.VarChar(160)
+  lastConfirmedAt DateTime    @map("last_confirmed_at")
+  status          QuotaStatus @default(OPEN)
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  hostOrg      HostOrg       @relation(fields: [hostOrgId], references: [id], onDelete: Restrict)
+  program      Program       @relation(fields: [programId], references: [id], onDelete: Restrict)
+  intake       Intake        @relation(fields: [intakeId], references: [id], onDelete: Restrict)
+  applications Application[]
+  placements   Placement[]
+
+  @@unique([hostOrgId, programId, intakeId])
+  @@index([programId, intakeId, status, lastConfirmedAt])
+  @@map("cohort_quotas")
+}
+
+model Application {
+  id             String             @id @default(cuid())
+  traineeId      String             @map("trainee_id")
+  hostOrgId      String?            @map("host_org_id")
+  quotaId        String?            @map("quota_id")
+  channel        ApplicationChannel
+  orgNameRaw     String             @map("org_name_raw") @db.VarChar(160)
+  branchCityRaw  String?            @map("branch_city_raw") @db.VarChar(80)
+  externalRef    String?            @map("external_ref") @db.VarChar(120)
+  recipientName  String?            @map("recipient_name") @db.VarChar(140)
+  submittedDate  DateTime?          @map("submitted_date")
+  coverNote      String?            @map("cover_note") @db.Text
+  evidenceUrl    String?            @map("evidence_url") @db.VarChar(255)
+  status         ApplicationStatus  @default(OPEN)
+  submittedAt    DateTime           @default(now()) @map("submitted_at")
+  expiresAt      DateTime?          @map("expires_at")
+  lastCheckedInAt DateTime?         @map("last_checked_in_at")
+  declineReason  DeclineReason?     @map("decline_reason")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  trainee TraineeProfile @relation(fields: [traineeId], references: [userId], onDelete: Cascade)
+  hostOrg HostOrg?       @relation(fields: [hostOrgId], references: [id], onDelete: SetNull)
+  quota   CohortQuota?   @relation(fields: [quotaId], references: [id], onDelete: SetNull)
+
+  @@index([traineeId, status, channel])
+  @@index([status, expiresAt])
+  @@map("applications")
+}
+
+model Placement {
+  id                         String                @id @default(cuid())
+  traineeId                  String                @unique @map("trainee_id")
+  hostOrgId                  String                @map("host_org_id")
+  quotaId                    String?               @map("quota_id")
+  sourceChannel              ApplicationChannel    @map("source_channel")
+  supervisorName             String                @map("supervisor_name") @db.VarChar(140)
+  supervisorEmail            String                @map("supervisor_email") @db.VarChar(160)
+  zimdefIndemnityUrl         String?               @map("zimdef_indemnity_url") @db.VarChar(255)
+  zimdefIndemnityConfirmedAt DateTime?             @map("zimdef_indemnity_confirmed_at")
+  startDate                  DateTime              @map("start_date")
+  status                     PlacementRecordStatus @default(PENDING_HOST_VERIFICATION)
+  confirmedAt                DateTime?             @map("confirmed_at")
+  assessmentCount            Int                   @default(0) @map("assessment_count")
+  createdAt                  DateTime              @default(now()) @map("created_at")
+  updatedAt                  DateTime              @updatedAt @map("updated_at")
+
+  trainee    TraineeProfile @relation(fields: [traineeId], references: [userId], onDelete: Cascade)
+  hostOrg    HostOrg        @relation(fields: [hostOrgId], references: [id], onDelete: Restrict)
+  quota      CohortQuota?   @relation(fields: [quotaId], references: [id], onDelete: SetNull)
+  weeklyLogs WeeklyLog[]
+
+  @@index([hostOrgId, status])
+  @@index([supervisorEmail, status])
+  @@map("placements")
+}
+
+model MagicToken {
+  id              String          @id @default(cuid())
+  tokenHash       String          @unique @map("token_hash") @db.Char(64)
+  scope           MagicTokenScope
+  targetRefId     String          @map("target_ref_id") @db.VarChar(80)
+  supervisorEmail String          @map("supervisor_email") @db.VarChar(160)
+  expiresAt       DateTime        @map("expires_at")
+  usedAt          DateTime?       @map("used_at")
+  revokedAt       DateTime?       @map("revoked_at")
+  createdAt       DateTime        @default(now()) @map("created_at")
+
+  @@index([supervisorEmail, scope, revokedAt, usedAt])
+  @@index([targetRefId, scope])
+  @@map("magic_tokens")
+}
+
+model WeeklyLog {
+  id                String         @id @default(cuid())
+  placementId       String         @map("placement_id")
+  weekNumber        Int            @map("week_number")
+  startDate         DateTime       @map("start_date")
+  endDate           DateTime       @map("end_date")
+  workStatus        WorkStatus     @default(WORKED) @map("work_status")
+  daysAttended      Int            @default(5) @map("days_attended")
+  moduleTagsJson    Json           @map("module_tags_json")
+  summary           String         @db.Text
+  toolsUsed         String         @map("tools_used") @db.Text
+  lessonLearned     String         @map("lesson_learned") @db.Text
+  evidenceUrlsJson  Json           @map("evidence_urls_json")
+  state             WeeklyLogState @default(DRAFT)
+  supervisorComment String?        @map("supervisor_comment") @db.Text
+  approvedHash      String?        @map("approved_hash") @db.Char(64)
+  approvedByName    String?        @map("approved_by_name") @db.VarChar(140)
+  approvedByEmail   String?        @map("approved_by_email") @db.VarChar(160)
+  approvedAt        DateTime?      @map("approved_at")
+  approvedIp        String?        @map("approved_ip") @db.VarChar(64)
+  approvedUserAgent String?        @map("approved_user_agent") @db.VarChar(255)
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+
+  placement Placement @relation(fields: [placementId], references: [id], onDelete: Cascade)
+
+  @@unique([placementId, weekNumber])
+  @@index([placementId, state])
+  @@map("weekly_logs")
+}
+
+model AuditSnapshot {
+  id          String       @id @default(cuid())
+  entityType  String       @map("entity_type") @db.VarChar(80)
+  entityId    String       @map("entity_id") @db.VarChar(80)
+  action      String       @db.VarChar(80)
+  payloadJson Json         @map("payload_json")
+  actorLabel  String       @map("actor_label") @db.VarChar(140)
+  actorUserId String?      @map("actor_user_id")
+  outcome     AuditOutcome @default(SUCCESS)
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  actor User? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([createdAt])
+  @@map("audit_snapshots")
+}
